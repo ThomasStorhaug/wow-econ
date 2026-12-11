@@ -33,7 +33,7 @@ DEBUG = env.bool("DEBUG", False)
 BLIZZARD_CLIENT_ID = env("BLIZZARD_CLIENT_ID")
 BLIZZARD_CLIENT_SECRET = env("BLIZZARD_CLIENT_SECRET")
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 
 # Application definition
