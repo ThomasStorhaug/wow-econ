@@ -1,0 +1,82 @@
+# .github/workflows/ci.yml
+#
+# test:   every push to any branch, and every pull request.
+#         Runs on GitHub's machines with a throwaway Postgres.
+# deploy: only pushes to main, only if test passed.
+#         Runs on the self-hosted runner on the Pi (label "wowecon-pi").
+#
+# Pull requests NEVER run on the Pi: only the deploy job targets it,
+# and that job is limited to pushes to main.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wowecon_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Settings normally come from .env; CI supplies them here instead.
+    env:
+      DEBUG: "False"
+      SECRET_KEY: ci-only-not-secret
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/wowecon_ci
+      BLIZZARD_CLIENT_ID: ci-dummy
+      BLIZZARD_CLIENT_SECRET: ci-dummy
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"   # match the Pi: run `python3 --version` there
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Django system checks
+        run: python manage.py check
+
+      - name: Migrations are committed
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Migrations apply to an empty database
+        run: python manage.py migrate --noinput
+
+      - name: Tests
+        run: python manage.py test --noinput
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, wowecon-pi]
+
+    # Never run two deploys at once; a newer push waits for the running one.
+    concurrency:
+      group: deploy-pi
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy
+        run: bash ./deploy.sh "${{ github.sha }}"
