@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/houses/<int:house>/items/<int:item>/history/",
          mv.ItemHistory.as_view()),
     path("api/deals/", mv.DealList.as_view()),
+    path("api/item-classes/", ItemClassTree.as_view()),
     # Crafting
     path("api/houses/<int:house>/professions/", views.ProfessionList.as_view()),
     path("api/houses/<int:house>/professions/<int:prof>/crafts/",
