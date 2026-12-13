@@ -13,9 +13,10 @@ import io
 from django.core.management import call_command
 from django.test import TestCase
 
+from auctions.management.commands.collect_ah import cheapest_listings
 from auctions.models import (AuctionHouse, CurrentListing, Item,
-                             ItemPriceHourly, Profession, Recipe,
-                             RecipeReagent, Ruleset)
+                             ItemPriceDaily, ItemPriceHourly, Profession,
+                             Recipe, RecipeReagent, Ruleset)
 
 NOW = dt.datetime(2026, 11, 27, 10, tzinfo=dt.timezone.utc)
 
@@ -121,6 +122,50 @@ class MarketTests(ApiTestCase):
     def test_item_classes(self):
         names = [c["name"] for c in self.get("/api/item-classes/")["classes"]]
         self.assertIn("Armor", names)
+
+
+class RollupTests(ApiTestCase):
+    def test_rollup_moves_old_hours_to_daily(self):
+        hourly_before = ItemPriceHourly.objects.count()
+        # Pretend it's 40 days later: every test hour is older than the 30-day window
+        call_command("rollup", now="2027-01-06", stdout=io.StringIO())
+        self.assertEqual(ItemPriceHourly.objects.count(), 0)
+        days = ItemPriceDaily.objects.filter(item_id=LINEN).order_by("date")
+        self.assertEqual(days.count(), 4)  # Nov 24 (partial) .. Nov 27
+        nov26 = days.get(date=dt.date(2026, 11, 26))
+        self.assertEqual(nov26.hours_seen, 24)
+        self.assertEqual(nov26.min_buyout, 1000)
+        self.assertEqual(sum(d.hours_seen for d in days), hourly_before // 3)
+
+        # History still works, now from the daily table
+        daily = self.get(
+            f"/api/houses/{self.ah.pk}/items/{LINEN}/history/?from=2026-11-01&to=2026-11-30")
+        self.assertEqual(len(daily["points"]), 4)
+
+    def test_rollup_keeps_recent_hours(self):
+        before = ItemPriceHourly.objects.count()
+        call_command("rollup", now="2026-11-28", stdout=io.StringIO())
+        self.assertEqual(ItemPriceHourly.objects.count(), before)
+
+    def test_dry_run_changes_nothing(self):
+        before = ItemPriceHourly.objects.count()
+        call_command("rollup", now="2027-01-06",
+                     dry_run=True, stdout=io.StringIO())
+        self.assertEqual(ItemPriceHourly.objects.count(), before)
+        self.assertEqual(ItemPriceDaily.objects.count(), 0)
+
+
+class CheapestListingsTests(TestCase):
+    def test_keeps_cheapest_per_item_and_drops_bid_only(self):
+        listings = [{"item_id": 1, "unit_price": p}
+                    for p in (50, 10, 40, 20, 30)]
+        listings += [{"item_id": 2, "unit_price": 5},
+                     {"item_id": 2, "unit_price": None}]
+        kept = cheapest_listings(listings, per_item=2)
+        self.assertEqual(sorted(l["unit_price"]
+                         for l in kept if l["item_id"] == 1), [10, 20])
+        self.assertEqual([l["unit_price"]
+                         for l in kept if l["item_id"] == 2], [5])
 
 
 class CraftingTests(ApiTestCase):

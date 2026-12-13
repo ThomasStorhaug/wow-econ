@@ -10,7 +10,9 @@ the baseline, the item has enough history, and the baseline is worth bothering w
 
 For deals it also looks at the actual listings (CurrentListing) to count how
 many units are cheap and estimate the profit of buying them all and reselling
-at the baseline after the AH cut.
+at the baseline after the AH cut. CurrentListing only holds the cheapest
+CURRENT_LISTINGS_PER_ITEM listings per item, so for an item with more cheap
+listings than that, quantity and profit are a lower bound.
 
 Each run deactivates the house's previous deals and writes the new ones, so
 old rows stay as history (active=False).

@@ -7,8 +7,10 @@ For every active house it fetches BOTH feeds:
   /data/wow/ruleset/{rs}/auctions/{house}/commodities   -> stackables (unit_price)
 namespace: dynamic-forever-{region}
 
-Then it aggregates per item, stores hourly rows and replaces CurrentListing.
+Then it aggregates per item (from ALL listings), stores hourly rows and replaces
+CurrentListing with the cheapest few listings per item (CURRENT_LISTINGS_PER_ITEM).
 """
+import heapq
 import random
 import time
 from collections import defaultdict
@@ -118,6 +120,23 @@ def aggregate(listings: list[dict]) -> dict[int, dict]:
     return out
 
 
+def cheapest_listings(listings: list[dict], per_item: int) -> list[dict]:
+    """
+    Keep only the `per_item` cheapest priced listings of each item for CurrentListing.
+    Price stats are computed from ALL listings before this; deals only ever point at
+    the cheapest ones, so the rest is just disk writes. Bid-only listings are dropped.
+    """
+    by_item = defaultdict(list)
+    for l in listings:
+        if l["unit_price"] is not None:
+            by_item[l["item_id"]].append(l)
+    kept = []
+    for item_listings in by_item.values():
+        kept += heapq.nsmallest(per_item, item_listings,
+                                key=lambda l: l["unit_price"])
+    return kept
+
+
 class Command(BaseCommand):
     help = "Fetch WoW Forever auction + commodity dumps from the Blizzard API"
 
@@ -191,9 +210,12 @@ class Command(BaseCommand):
                 ignore_conflicts=True,  # safe to re-run within the same hour
             )
 
+            # Only the cheapest few per item (setting CURRENT_LISTINGS_PER_ITEM, default 10)
+            per_item = getattr(settings, "CURRENT_LISTINGS_PER_ITEM", 10)
+            kept = cheapest_listings(listings, per_item)
             CurrentListing.objects.filter(auction_house=ah).delete()
             CurrentListing.objects.bulk_create(
-                [CurrentListing(auction_house=ah, **l) for l in listings],
+                [CurrentListing(auction_house=ah, **l) for l in kept],
                 batch_size=5000,
             )
 
@@ -211,4 +233,4 @@ class Command(BaseCommand):
                     "commodities_last_modified"])
 
         self.stdout.write(
-            f"{ah}: {len(listings)} listings, {len(stats)} items")
+            f"{ah}: {len(listings)} listings, {len(stats)} items, {len(kept)} kept as current")
