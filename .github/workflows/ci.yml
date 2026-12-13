@@ -36,16 +36,16 @@ jobs:
     # Settings normally come from .env; CI supplies them here instead.
     env:
       DEBUG: "False"
-      SECRET_KEY: ci-only-not-secret
+      DJANGO_SECRET_KEY: ci-only-not-secret
       ALLOWED_HOSTS: localhost,127.0.0.1,testserver
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/wowecon_ci
       BLIZZARD_CLIENT_ID: ci-dummy
       BLIZZARD_CLIENT_SECRET: ci-dummy
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"   # match the Pi: run `python3 --version` there
           cache: pip
@@ -76,7 +76,7 @@ jobs:
       cancel-in-progress: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Deploy
         run: bash ./deploy.sh "${{ github.sha }}"

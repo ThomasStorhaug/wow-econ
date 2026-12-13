@@ -1,0 +1,5 @@
+.env
+sec.txt
+.venv/
+icons/
+__pycache__/
